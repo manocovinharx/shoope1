@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Controle de Retirada Shopee</title>
+    <!-- Importando o Firebase (Versão compatível) -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <!-- Importando a biblioteca de Leitura de QR Code / Código de Barras -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f4f9; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        h2 { color: #ee4d2d; text-align: center; }
+        input, select, button { width: 100%; padding: 12px; margin: 8px 0; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; }
+        button { background-color: #ee4d2d; color: white; border: none; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+        button:hover { background-color: #d73211; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        .btn-secundario { background-color: #555; margin-top: 5px; }
+        .btn-secundario:hover { background-color: #333; }
+        .btn-historico { background-color: #2b7a78; margin-top: 5px; }
+        .btn-historico:hover { background-color: #1c5250; }
+        .btn-trocar { background-color: #777; margin-top: 15px; }
+        .btn-trocar:hover { background-color: #555; }
+        .btn-camera { background-color: #17a2b8; margin-top: 5px; }
+        .btn-camera:hover { background-color: #138496; }
+        .filtros-container { display: flex; gap: 5px; margin: 10px 0; }
+        .btn-filtro { background-color: #ddd; color: #333; padding: 8px; font-size: 14px; margin: 0; }
+        .btn-filtro.ativo { background-color: #ee4d2d; color: white; }
+        .item-lista { background: #fafafa; border-left: 5px solid #ee4d2d; padding: 12px; margin-top: 10px; border-radius: 4px; }
+        .item-historico { background: #f0f7f6; border-left: 5px solid #2b7a78; padding: 10px; margin-top: 10px; border-radius: 4px; }
+        .btn-remover { background-color: #28a745; padding: 8px; font-size: 14px; margin-top: 8px; width: auto; }
+        .btn-remover:hover { background-color: #218838; }
+        .btn-lote { background-color: #28a745; padding: 8px 12px; font-size: 13px; margin: 8px 0 0 0; width: 100%; }
+        .btn-lote:hover { background-color: #218838; }
+        .contador { font-weight: bold; color: #555; margin: 10px 0; text-align: center; }
+        label { font-weight: bold; font-size: 14px; color: #555; margin-top: 5px; display: block; }
+        .escondido { display: none; }
+        .info-atendente { background: #fff3cd; border: 1px solid #ffeeba; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+        .carregando { text-align: center; color: #666; font-style: italic; margin: 10px 0; }
+        .badge-qtd { background: #ee4d2d; color: white; padding: 2px 8px; border-radius: 12px; font-size: 14px; font-weight: bold; float: right; }
+        #leitorCameraContainer { margin-top: 10px; border: 2px dashed #17a2b8; padding: 10px; border-radius: 6px; background: #e8f4f8; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- TELA DE IDENTIFICAÇÃO DO VENDEDOR -->
+    <div id="telaIdentificacao">
+        <h2>Identificação do Vendedor</h2>
+        <p style="text-align: center; color: #666;">Digite seu nome para entrar no sistema</p>
+        <input type="text" id="nomeVendedorInput" placeholder="Seu Nome (Ex: João, Maria...)" onkeypress="tratarEnterLogin(event)">
+        <button id="btnEntrar" onclick="entrarNoSistema()">Entrar</button>
+    </div>
+
+    <!-- TELA DO APLICATIVO -->
+    <div id="telaApp" class="escondido">
+        <div class="info-atendente">
+            <span>Atendente atual: <strong id="exibirNomeVendedor" style="color: #ee4d2d;"></strong></span>
+            <button class="btn-trocar" style="width: auto; padding: 6px 12px; margin: 0; font-size: 12px;" onclick="trocarVendedor()">Trocar</button>
+        </div>
+
+        <h2>Retirada Shopee</h2>
+        
+        <h3>Cadastrar Novo Pacote</h3>
+        <input type="text" id="nome" placeholder="Nome do Cliente ou Código" onkeypress="tratarEnterCadastro(event)">
+        <button class="btn-camera" onclick="abrirLeitor('cadastro')">📷 Escanear para Cadastrar</button>
+        
+        <label for="prateleira">Escolha o Setor da Prateleira:</label>
+        <select id="prateleira">
+            <optgroup label="Prateleiras Pequenas">
+                <option value="A">Prateleira A</option>
+                <option value="B">Prateleira B</option>
+                <option value="C">Prateleira C</option>
+            </optgroup>
+            <optgroup label="Prateleiras Grandes">
+                <option value="G">Prateleira G</option>
+                <option value="H">Prateleira H</option>
+                <option value="I">Prateleira I</option>
+            </optgroup>
+        </select>
+
+        <button id="btnSalvar" onclick="salvarPacote()">Salvar Pacote</button>
+
+        <hr style="margin: 25px 0;">
+
+        <h3>Buscar Pacote</h3>
+        <input type="text" id="busca" placeholder="Digite o nome do cliente ou código..." onkeyup="buscarPacote()">
+        <button class="btn-camera" onclick="abrirLeitor('busca')">📷 Escanear para Buscar</button>
+
+        <!-- Container do Leitor de Câmera -->
+        <div id="leitorCameraContainer" class="escondido">
+            <div id="reader" style="width: 100%;"></div>
+            <button class="btn-secundario" style="margin-top: 10px;" onclick="fecharLeitor()">Fechar Câmera</button>
+        </div>
+        
+        <button class="btn-secundario" onclick="toggleVerTodos()">Ver Todos os Pacotes em Estoque</button>
+        <button class="btn-historico" onclick="toggleHistorico()">Ver Histórico de Entregas</button>
+        
+        <div class="contador" id="contadorEstoque"></div>
+        <div id="statusCarregamento" class="carregando">Sincronizando com a nuvem...</div>
+        
+        <div id="resultadoBusca"></div>
+    </div>
+</div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyB7yuJFMq5Qh-0dn3AafpxTaY9A73P38b0",
+        authDomain: "controle-shopee-2426e.firebaseapp.com",
+        projectId: "controle-shopee-2426e",
+        storageBucket: "controle-shopee-2426e.firebasestorage.app",
+        messagingSenderId: "454416891684",
+        appId: "1:454416891684:web:c570a89df026dd2a2a3db1"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    let estoque = [];
+    let historico = [];
+    
+    let mostrandoTodos = false;
+    let mostrandoHistorico = false;
+    let filtroAtualEstoque = 'todos';
+    let filtroPeriodoHistorico = 'todos';
+    let vendedorAtual = localStorage.getItem('vendedor_atual') || '';
+    let html5QrCode = null;
+    let modoLeitorAtual = '';
+
+    window.onload = function() {
+        if (vendedorAtual) {
+            mostrarApp();
+        }
+        ouvirBancoDeDados();
+    }
+
+    function ouvirBancoDeDados() {
+        db.collection("estoque").onSnapshot((querySnapshot) => {
+            estoque = [];
+            querySnapshot.forEach((doc) => {
+                estoque.push({ id: doc.id, ...doc.data() });
+            });
+            
+            document.getElementById('statusCarregamento').style.display = 'none';
+
+            if (mostrandoTodos) {
+                verTodosPacotes();
+            } else if (!mostrandoHistorico && document.getElementById('busca').value.trim().length >= 2) {
+                buscarPacote();
+            }
+        });
+
+        db.collection("historico").onSnapshot((querySnapshot) => {
+            historico = [];
+            querySnapshot.forEach((doc) => {
+                historico.push({ id: doc.id, ...doc.data() });
+            });
+
+            if (mostrandoHistorico) {
+                atualizarListaHistorico();
+            }
+        });
+    }
+
+    // --- FUNÇÕES DA CÂMERA (QR CODE / CÓDIGO DE BARRAS) ---
+    function abrirLeitor(modo) {
+        modoLeitorAtual = modo;
+        const container = document.getElementById('leitorCameraContainer');
+        container.classList.remove('escondido');
+
+        if (!html5QrCode) {
+            html5QrCode = new Html5Qrcode("reader");
+        }
+
+        const config = { fps: 10, qrbox: { width: 250, height: 150 } };
+
+        html5QrCode.start(
+            { facingMode: "environment" },
+            config,
+            (decodedText, decodedResult) => {
+                // Sucesso na leitura
+                fecharLeitor();
+                if (modoLeitorAtual === 'cadastro') {
+                    document.getElementById('nome').value = decodedText;
+                    document.getElementById('nome').focus();
+                } else if (modoLeitorAtual === 'busca') {
+                    document.getElementById('busca').value = decodedText;
+                    buscarPacote();
+                }
+            },
+            (errorMessage) => {
+                // Erros de varredura quadro a quadro (ignorar)
+            }
+        ).catch(err => {
+            alert("Erro ao acessar a câmera. Verifique as permissões do navegador no celular.");
+            container.classList.add('escondido');
+        });
+    }
+
+    function fecharLeitor() {
+        if (html5QrCode && html5QrCode.isScanning) {
+            html5QrCode.stop().then(() => {
+                document.getElementById('leitorCameraContainer').classList.add('escondido');
+            }).catch(err => {
+                console.error("Erro ao fechar câmera:", err);
+                document.getElementById('leitorCameraContainer').classList.add('escondido');
+            });
+        } else {
+            document.getElementById('leitorCameraContainer').classList.add('escondido');
+        }
+    }
+    // ------------------------------------------------------
+
+    function tratarEnterLogin(e) {
+        if (e.key === 'Enter') entrarNoSistema();
+    }
+
+    function tratarEnterCadastro(e) {
+        if (e.key === 'Enter') salvarPacote();
+    }
+
+    function entrarNoSistema() {
+        const nome = document.getElementById('nomeVendedorInput').value.trim();
+        if (!nome) {
+            alert('Por favor, digite seu nome!');
+            return;
+        }
+        vendedorAtual = nome;
+        localStorage.setItem('vendedor_atual', vendedorAtual);
+        mostrarApp();
+    }
+
+    function trocarVendedor() {
+        fecharLeitor();
+        localStorage.removeItem('vendedor_atual');
+        vendedorAtual = '';
+        document.getElementById('nomeVendedorInput').value = '';
+        document.getElementById('telaApp').classList.add('escondido');
+        document.getElementById('telaIdentificacao').classList.remove('escondido');
+        setTimeout(() => document.getElementById('nomeVendedorInput').focus(), 100);
+    }
+
+    function mostrarApp() {
+        document.getElementById('exibirNomeVendedor').innerText = vendedorAtual;
+        document.getElementById('telaIdentificacao').classList.add('escondido');
+        document.getElementById('telaApp').classList.remove('escondido');
+        setTimeout(() => document.getElementById('nome').focus(), 100);
+    }
+
+    function normalizarNome(nome) {
+        return nome.trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    async function salvarPacote() {
+        const btnSalvar = document.getElementById('btnSalvar');
+        const nomeDigitado = document.getElementById('nome').value;
+        const nomeFormatado = nomeDigitado.trim();
+        const nomeBusca = normalizarNome(nomeDigitado);
+        const prateleiraSelecionada = document.getElementById('prateleira').value;
+
+        if (!nomeFormatado) {
+            alert('Por favor, preencha o nome do cliente ou código!');
+            return;
+        }
+
+        btnSalvar.disabled = true;
+        btnSalvar.innerText = "Salvando...";
+
+        const ehPequenoSelecionado = ['A', 'B', 'C'].includes(prateleiraSelecionada);
+        const pacotesDoCliente = estoque.filter(item => normalizarNome(item.nome) === nomeBusca);
+
+        let pacoteExistenteDoMesmoTipo = pacotesDoCliente.find(item => {
+            const primeiraLetra = item.prateleira ? item.prateleira.charAt(0) : '';
+            const itemEhPequeno = ['A', 'B', 'C'].includes(primeiraLetra);
+            return itemEhPequeno === ehPequenoSelecionado;
+        });
+
+        let prateleiraFinal;
+
+        if (pacoteExistenteDoMesmoTipo) {
+            prateleiraFinal = pacoteExistenteDoMesmoTipo.prateleira;
+            const tipoStr = ehPequenoSelecionado ? "PEQUENO" : "GRANDE";
+            alert(`⚠️ ATENÇÃO: ${nomeFormatado} já possui outro pacote ${tipoStr} nesta prateleira!\nColoque junto na: ${prateleiraFinal}`);
+        } else {
+            const mesmaLetra = estoque.filter(item => item.prateleira && item.prateleira.startsWith(prateleiraSelecionada));
+            const proximoNumero = mesmaLetra.length + 1;
+            prateleiraFinal = prateleiraSelecionada + proximoNumero;
+        }
+
+        const tamanho = ehPequenoSelecionado ? 'Pequeno' : 'Grande';
+        const novoPacote = { 
+            nome: nomeFormatado, 
+            tamanho, 
+            prateleira: prateleiraFinal, 
+            cadastradoPor: vendedorAtual,
+            data: new Date().toLocaleDateString() 
+        };
+        
+        try {
+            await db.collection("estoque").add(novoPacote);
+            if (!pacoteExistenteDoMesmoTipo) {
+                alert(`Pacote cadastrado com sucesso!\nColoque na prateleira: ${prateleiraFinal}`);
+            }
+            document.getElementById('nome').value = '';
+            document.getElementById('nome').focus();
+        } catch (erro) {
+            alert("Erro ao salvar pacote: " + erro.message);
+        } finally {
+            btnSalvar.disabled = false;
+            btnSalvar.innerText = "Salvar Pacote";
+        }
+
+        if (mostrandoTodos) {
+            verTodosPacotes();
+        }
+    }
+
+    function agruparPorCliente(lista) {
+        const agrupados = {};
+        lista.forEach(item => {
+            const chave = normalizarNome(item.nome);
+            if (!agrupados[chave]) {
+                agrupados[chave] = {
+                    nomeOriginal: item.nome,
+                    itens: []
+                };
+            }
+            agrupados[chave].itens.push(item);
+        });
+        return Object.values(agrupados);
+    }
+
+    function buscarPacote() {
+        mostrandoTodos = false;
+        mostrandoHistorico = false;
+        const termo = document.getElementById('busca').value.toLowerCase().trim();
+        const resultadoDiv = document.getElementById('resultadoBusca');
+        document.getElementById('contadorEstoque').innerHTML = '';
+        resultadoDiv.innerHTML = '';
+
+        if (termo.length < 2) return;
+
+        const encontrados = estoque.filter(item => item.nome.toLowerCase().includes(termo));
+
+        if (encontrados.length === 0) {
+            resultadoDiv.innerHTML = '<p style="color: red;">Nenhum pacote encontrado para este termo.</p>';
+            return;
+        }
+
+        const agrupados = agruparPorCliente(encontrados);
+        exibirListaAgrupada(agrupados, resultadoDiv);
+    }
+
+    function toggleVerTodos() {
+        fecharLeitor();
+        mostrandoHistorico = false;
+        if (mostrandoTodos) {
+            mostrandoTodos = false;
+            document.getElementById('resultadoBusca').innerHTML = '';
+            document.getElementById('contadorEstoque').innerHTML = '';
+        } else {
+            mostrandoTodos = true;
+            document.getElementById('busca').value = '';
+            filtroAtualEstoque = 'todos';
+            verTodosPacotes();
+        }
+    }
+
+    function alterarFiltroEstoque(tipo) {
+        filtroAtualEstoque = tipo;
+        verTodosPacotes();
+    }
+
+    function verTodosPacotes() {
+        const resultadoDiv = document.getElementById('resultadoBusca');
+        const contadorDiv = document.getElementById('contadorEstoque');
+        resultadoDiv.innerHTML = '';
+
+        let estoqueFiltrado = estoque;
+        if (filtroAtualEstoque === 'pequenos') {
+            estoqueFiltrado = estoque.filter(item => ['A', 'B', 'C'].includes(item.prateleira.charAt(0)));
+        } else if (filtroAtualEstoque === 'grandes') {
+            estoqueFiltrado = estoque.filter(item => ['G', 'H', 'I'].includes(item.prateleira.charAt(0)));
+        }
+
+        contadorDiv.innerHTML = `Total em estoque: ${estoque.length} pacotes`;
+
+        let htmlFiltros = `
+            <div class="filtros-container">
+                <button class="btn-filtro ${filtroAtualEstoque === 'todos' ? 'ativo' : ''}" onclick="alterarFiltroEstoque('todos')">Todos (${estoque.length})</button>
+                <button class="btn-filtro ${filtroAtualEstoque === 'pequenos' ? 'ativo' : ''}" onclick="alterarFiltroEstoque('pequenos')">Pequenos (A-C)</button>
+                <button class="btn-filtro ${filtroAtualEstoque === 'grandes' ? 'ativo' : ''}" onclick="alterarFiltroEstoque('grandes')">Grandes (G-I)</button>
+            </div>
+        `;
+
+        if (estoqueFiltrado.length === 0) {
+            resultadoDiv.innerHTML = htmlFiltros + '<p style="color: #777; text-align: center; margin-top: 15px;">Nenhum pacote nesta categoria.</p>';
+            return;
+        }
+
+        const agrupados = agruparPorCliente(estoqueFiltrado);
+        resultadoDiv.innerHTML = htmlFiltros;
+        exibirListaAgrupada(agrupados, resultadoDiv);
+    }
+
+    function toggleHistorico() {
+        fecharLeitor();
+        mostrandoTodos = false;
+        if (mostrandoHistorico) {
+            mostrandoHistorico = false;
+            document.getElementById('resultadoBusca').innerHTML = '';
+            document.getElementById('contadorEstoque').innerHTML = '';
+        } else {
+            mostrandoHistorico = true;
+            document.getElementById('busca').value = '';
+            filtroPeriodoHistorico = 'todos';
+            verHistorico();
+        }
+    }
+
+    function verHistorico() {
+        const resultadoDiv = document.getElementById('resultadoBusca');
+
+        if (!document.getElementById('buscaHistoricoContainer')) {
+            resultadoDiv.innerHTML = `
+                <div id="buscaHistoricoContainer" style="background: #e9f5f4; padding: 10px; border-radius: 4px; margin-bottom: 15px; border: 1px solid #b2d8d8;">
+                    <label for="buscaHistorico" style="margin-top:0; color: #2b7a78;">🔍 Buscar Pessoa no Histórico:</label>
+                    <input type="text" id="buscaHistorico" placeholder="Digite o nome do cliente ou de quem retirou..." onkeyup="atualizarListaHistorico()" style="margin-bottom: 8px; background: white;">
+                    
+                    <label style="margin-top:5px; color: #2b7a78; font-size: 13px;">Filtrar por Período:</label>
+                    <div class="filtros-container" style="margin-top: 4px;">
+                        <button class="btn-filtro ${filtroPeriodoHistorico === 'todos' ? 'ativo' : ''}" onclick="alterarPeriodoHistorico('todos')">Todos</button>
+                        <button class="btn-filtro ${filtroPeriodoHistorico === 'hoje' ? 'ativo' : ''}" onclick="alterarPeriodoHistorico('hoje')">Hoje</button>
+                        <button class="btn-filtro ${filtroPeriodoHistorico === 'ontem' ? 'ativo' : ''}" onclick="alterarPeriodoHistorico('ontem')">Ontem</button>
+                        <button class="btn-filtro ${filtroPeriodoHistorico === '7dias' ? 'ativo' : ''}" onclick="alterarPeriodoHistorico('7dias')">Últimos 7d</button>
+                    </div>
+                </div>
+                <button onclick="limparHistoricoInteiro()" style="background-color: #d9534f; margin-bottom: 15px;">🗑️ Limpar Todo o Histórico</button>
+                <div id="listaHistoricoResultados"></div>
+            `;
+        }
+
+        atualizarListaHistorico();
+    }
+
+    function alterarPeriodoHistorico(periodo) {
+        filtroPeriodoHistorico = periodo;
+        const botoes = document.querySelectorAll('#buscaHistoricoContainer .btn-filtro');
+        botoes.forEach(btn => btn.classList.remove('ativo'));
+        event.target.classList.add('ativo');
+        atualizarListaHistorico();
+    }
+
+    function atualizarListaHistorico() {
+        const listaResultadosDiv = document.getElementById('listaHistoricoResultados');
+        const contadorDiv = document.getElementById('contadorEstoque');
+        if (!listaResultadosDiv) return;
+
+        if (historico.length === 0) {
+            contadorDiv.innerHTML = `Total de retiradas no histórico: 0`;
+            listaResultadosDiv.innerHTML = '<p style="color: #777; text-align: center;">Nenhum histórico de retirada registrado.</p>';
+            return;
+        }
+
+        const inputBusca = document.getElementById('buscaHistorico');
+        const termoBuscaHistorico = inputBusca ? inputBusca.value.toLowerCase().trim() : '';
+
+        let historicoFiltrado = historico;
+        if (termoBuscaHistorico.length >= 1) {
+            historicoFiltrado = historico.filter(item => 
+                (item.nome && item.nome.toLowerCase().includes(termoBuscaHistorico)) || 
+                (item.quemRetirou && item.quemRetirou.toLowerCase().includes(termoBuscaHistorico))
+            );
+        }
+
+        const hojeStr = new Date().toLocaleDateString();
+        const ontemDate = new Date();
+        ontemDate.setDate(ontemDate.getDate() - 1);
+        const ontemStr = ontemDate.toLocaleDateString();
+
+        const seteDiasAtras = new Date();
+        seteDiasAtras.setDate(seteDiasAtras.getDate() - 7);
+
+        if (filtroPeriodoHistorico === 'hoje') {
+            historicoFiltrado = historicoFiltrado.filter(item => item.dataRetirada && item.dataRetirada.startsWith(hojeStr));
+        } else if (filtroPeriodoHistorico === 'ontem') {
+            historicoFiltrado = historicoFiltrado.filter(item => item.dataRetirada && item.dataRetirada.startsWith(ontemStr));
+        } else if (filtroPeriodoHistorico === '7dias') {
+            historicoFiltrado = historicoFiltrado.filter(item => {
+                if (!item.dataRetirada) return false;
+                const partesData = item.dataRetirada.split(' ')[0].split('/');
+                if (partesData.length === 3) {
+                    const dataItem = new Date(partesData[2], partesData[1] - 1, partesData[0]);
+                    return dataItem >= seteDiasAtras;
+                }
+                return true;
+            });
+        }
+
+        contadorDiv.innerHTML = `Total no histórico: ${historicoFiltrado.length} de ${historico.length}`;
+
+        if (historicoFiltrado.length === 0) {
+            listaResultadosDiv.innerHTML = '<p style="color: #777; text-align: center; margin-top: 15px;">Nenhum registro encontrado para este filtro.</p>';
+            return;
+        }
+
+        let historicoOrdenado = [...historicoFiltrado].sort((a, b) => new Date(b.dataRetirada) - new Date(a.dataRetirada));
+        let htmlConteudo = '';
+
+        historicoOrdenado.forEach((item) => {
+            htmlConteudo += `
+                <div class="item-historico">
+                    <strong>Cliente:</strong> ${item.nome} <br>
+                    <strong>Prateleira:</strong> ${item.prateleira} <br>
+                    <strong>Entrada feita por:</strong> ${item.cadastradoPor || 'Não informado'} <br>
+                    <strong>Quem Retirou:</strong> ${item.quemRetirou} <br>
+                    <strong>Baixa dada por:</strong> <span style="color: #2b7a78; font-weight: bold;">${item.baixadoPor}</span> <br>
+                    <small style="color: #666;">Retirado em: ${item.dataRetirada}</small>
+                </div>
+            `;
+        });
+
+        listaResultadosDiv.innerHTML = htmlConteudo;
+    }
+
+    async function limparHistoricoInteiro() {
+        const senha = prompt("Digite a senha de segurança para apagar o histórico:");
+        if (senha !== "1234") {
+            alert("Senha incorreta!");
+            return;
+        }
+
+        if (!confirm("Tem certeza absoluta que deseja apagar TODO o histórico de entregas?")) {
+            return;
+        }
+
+        try {
+            document.getElementById('statusCarregamento').style.display = 'block';
+            document.getElementById('statusCarregamento').innerText = "Apagando histórico...";
+
+            const tamanhoLote = 400;
+            for (let i = 0; i < historico.length; i += tamanhoLote) {
+                const batch = db.batch();
+                const pedaco = historico.slice(i, i + tamanhoLote);
+                pedaco.forEach((item) => {
+                    const docRef = db.collection("historico").doc(item.id);
+                    batch.delete(docRef);
+                });
+                await batch.commit();
+            }
+
+            document.getElementById('statusCarregamento').style.display = 'none';
+            alert("Histórico limpo com sucesso!");
+        } catch (erro) {
+            document.getElementById('statusCarregamento').style.display = 'none';
+            alert("Erro ao limpar histórico: " + erro.message);
+        }
+    }
+
+    function exibirListaAgrupada(grupos, elementoDestino) {
+        grupos.forEach((grupo) => {
+            const qtd = grupo.itens.length;
+            const textoQtd = qtd === 1 ? '1 pacote' : `${qtd} pacotes`;
+            
+            let htmlItens = '';
+            grupo.itens.forEach((item) => {
+                htmlItens += `
+                    <div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed #ddd; display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <strong>Prateleira:</strong> <span style="font-size: 16px; color: #ee4d2d;">${item.prateleira}</span><br>
+                            <small style="color: #666;">Cadastrado por: ${item.cadastradoPor || 'N/A'} em ${item.data}</small>
+                        </div>
+                        <button class="btn-remover" onclick="darBaixa('${item.id}', '${item.nome}', '${item.prateleira}', '${item.cadastradoPor || 'N/A'}')">Dar Baixa</button>
+                    </div>
+                `;
+            });
+
+            let botaoRetirarTodosHtml = '';
+            if (qtd > 1) {
+                const idsJson = JSON.stringify(grupo.itens.map(i => ({ id: i.id, prateleira: i.prateleira, cadastradoPor: i.cadastradoPor || 'N/A' })));
+                const idsJsonEscapado = idsJson.replace(/"/g, '&quot;');
+                botaoRetirarTodosHtml = `
+                    <button class="btn-lote" onclick='darBaixaLote(${idsJsonEscapado}, "${grupo.nomeOriginal}")'>
+                        ⚡ Dar Baixa em Todos os ${qtd} Pacotes (${grupo.nomeOriginal})
+                    </button>
+                `;
+            }
+
+            elementoDestino.innerHTML += `
+                <div class="item-lista">
+                    <strong>Cliente:</strong> ${grupo.nomeOriginal} 
+                    <span class="badge-qtd">${textoQtd}</span>
+                    ${botaoRetirarTodosHtml}
+                    <div style="margin-top: 8px;">
+                        ${htmlItens}
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    async function darBaixa(idDoc, nome, prateleira, cadastradoPor) {
+        fecharLeitor();
+        const quemRetirou = prompt(`Informe o nome de quem está retirando o pacote de ${nome} (${prateleira}):`);
+        
+        if (!quemRetirou || quemRetirou.trim() === "") {
+            alert("Operação cancelada. É necessário informar quem retirou o pacote.");
+            return;
+        }
+
+        try {
+            await db.collection("historico").add({
+                nome: nome,
+                prateleira: prateleira,
+                cadastradoPor: cadastradoPor,
+                quemRetirou: quemRetirou.trim(),
+                baixadoPor: vendedorAtual,
+                dataRetirada: new Date().toLocaleString()
+            });
+
+            await db.collection("estoque").doc(idDoc).delete();
+
+            alert(`Baixa realizada com sucesso!`);
+        } catch (erro) {
+            alert("Erro ao dar baixa: " + erro.message);
+        }
+
+        atualizarTelaAposAcao();
+    }
+
+    async function darBaixaLote(itensArray, nomeCliente) {
+        fecharLeitor();
+        const quemRetirou = prompt(`Informe o nome de quem está retirando os ${itensArray.length} pacotes de ${nomeCliente}:`);
+        
+        if (!quemRetirou || quemRetirou.trim() === "") {
+            alert("Operação cancelada. É necessário informar quem retirou os pacotes.");
+            return;
+        }
+
+        try {
+            document.getElementById('statusCarregamento').style.display = 'block';
+            document.getElementById('statusCarregamento').innerText = "Registrando baixa em lote...";
+
+            const dataAtualStr = new Date().toLocaleString();
+            const batch = db.batch();
+
+            itensArray.forEach(item => {
+                const refHistorico = db.collection("historico").doc();
+                batch.set(refHistorico, {
+                    nome: nomeCliente,
+                    prateleira: item.prateleira,
+                    cadastradoPor: item.cadastradoPor,
+                    quemRetirou: quemRetirou.trim(),
+                    baixadoPor: vendedorAtual,
+                    dataRetirada: dataAtualStr
+                });
+
+                const refEstoque = db.collection("estoque").doc(item.id);
+                batch.delete(refEstoque);
+            });
+
+            await batch.commit();
+
+            document.getElementById('statusCarregamento').style.display = 'none';
+            alert(`Baixa de ${itensArray.length} pacotes realizada com sucesso!`);
+        } catch (erro) {
+            document.getElementById('statusCarregamento').style.display = 'none';
+            alert("Erro ao dar baixa em lote: " + erro.message);
+        }
+
+        atualizarTelaAposAcao();
+    }
+
+    function atualizarTelaAposAcao() {
+        if (mostrandoTodos) {
+            verTodosPacotes();
+        } else if (document.getElementById('busca').value.trim().length >= 2) {
+            buscarPacote();
+        }
+    }
+</script>
+
+</body>
+</html>
